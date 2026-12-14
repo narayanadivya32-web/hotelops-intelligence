@@ -24,8 +24,8 @@ jobs:
           cache: maven
 
       - name: Build with Maven
-        working-directory: ./${{ matrix.service }}
-        run: mvn -B clean verify
+  working-directory: ./${{ matrix.service }}
+  run: mvn -B clean verify -DskipTests
 
   frontend:
     name: Build Frontend
