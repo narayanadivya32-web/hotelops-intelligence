@@ -1,6 +1,7 @@
 package com.hotelops.diagnostics.client;
 
 import com.hotelops.diagnostics.dto.FileStatusDto;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -15,10 +16,13 @@ public class FilePortalClient {
 
     private final RestClient restClient;
 
-    public FilePortalClient() {
-        // 1. Create a standard Java HttpClient with a timeout
+    public FilePortalClient(@Value("${fileportal.base-url:http://localhost:8080}") String baseUrl) {
+
         HttpClient jdkHttpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
+
+        // 1. Create a standard Java HttpClient with a timeout
+
                 .build();
 
         // 2. Wrap it in Spring's request factory
@@ -27,7 +31,7 @@ public class FilePortalClient {
 
         // 3. Build the RestClient
         this.restClient = RestClient.builder()
-                .baseUrl("http://localhost:8080")
+                .baseUrl(baseUrl)
                 .requestFactory(requestFactory)
                 .build();
     }

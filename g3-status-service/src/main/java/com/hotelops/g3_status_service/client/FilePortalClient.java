@@ -2,10 +2,14 @@ package com.hotelops.g3_status_service.client;
 
 
 import com.hotelops.g3_status_service.dto.FileStatusDto;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.List;
 
 @Component
@@ -13,9 +17,18 @@ public class FilePortalClient {
 
     private final RestClient restClient;
 
-    public FilePortalClient() {
+    public FilePortalClient(@Value("${fileportal.base-url:http://localhost:8080}")String baseUrl) {
+        HttpClient jdkHttpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .build();
+
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(jdkHttpClient);
+        requestFactory.setReadTimeout(Duration.ofSeconds(10));
+
+
         this.restClient = RestClient.builder()
-                .baseUrl("http://localhost:8080")
+                .baseUrl(baseUrl)
+                .requestFactory(requestFactory)
                 .build();
     }
 

@@ -3,7 +3,7 @@ import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   UploadCloud, CheckCircle2, XCircle, FileText, Activity, 
-  RefreshCw, Server, Database, AlertTriangle
+  RefreshCw, Server, Database, AlertTriangle, Bot, Send, Sparkles
 } from 'lucide-react';
 import clsx from 'clsx';
 
@@ -52,13 +52,19 @@ function App() {
   const [failures, setFailures] = useState<DiagnosticData[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  
-  // Use a standard file input ref instead of react-dropzone to avoid TS errors
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // AI Assistant state
+  const [question, setQuestion] = useState('');
+  const [answer, setAnswer] = useState('');
+  const [asking, setAsking] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // --- API CALLS ---
   const fetchData = async () => {
     setIsLoading(true);
+    setErrorMsg(null);
     try {
       const [statusRes, diagRes] = await Promise.all([
         axios.get('http://localhost:8082/api/status/completeness'),
@@ -68,6 +74,7 @@ function App() {
       setFailures(diagRes.data);
     } catch (error) {
       console.error("Error fetching data", error);
+      setErrorMsg("Could not reach G3 Status (8082) or Diagnostic Service (8083). Make sure they are running.");
     } finally {
       setIsLoading(false);
     }
@@ -86,18 +93,40 @@ function App() {
     formData.append('file', file);
 
     setIsUploading(true);
+    setErrorMsg(null);
     try {
-      await axios.post('http://localhost:8080/api/files/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+      // Do NOT manually set Content-Type; Axios sets the multipart boundary automatically
+      await axios.post('http://localhost:8080/api/files/upload', formData);
       await fetchData();
-    } catch (error) {
+    } catch (error: any) {
       console.error("Upload failed", error);
+      const status = error?.response?.status;
+      const msg = error?.response?.data?.message || error?.response?.data || error?.message;
+      setErrorMsg(`Upload failed (${status || 'network'}): ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`);
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   }, []);
+
+  // --- AI ASSISTANT ---
+  const askAI = async (customQuestion?: string) => {
+    const q = customQuestion ?? question;
+    if (!q.trim()) return;
+
+    setAsking(true);
+    setAnswer('');
+    setQuestion(q);
+    try {
+      const res = await axios.post('http://localhost:8084/api/ai/ask', { question: q });
+      setAnswer(res.data?.answer || JSON.stringify(res.data));
+    } catch (error) {
+      console.error("AI request failed", error);
+      setAnswer("Could not reach AI Assistant on port 8084. Check that the service is running and OPENAI_API_KEY is set.");
+    } finally {
+      setAsking(false);
+    }
+  };
 
   // --- DERIVED METRICS ---
   const totalFiles = completeness.length;
@@ -132,6 +161,21 @@ function App() {
 
       <main className="max-w-7xl mx-auto px-6 mt-8 space-y-8">
         
+        {/* ERROR BANNER */}
+        <AnimatePresence>
+          {errorMsg && (
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="bg-red-900/30 border border-red-700/50 text-red-200 px-4 py-3 rounded-lg text-sm flex items-center justify-between gap-3"
+            >
+              <span className="flex items-center gap-2"><AlertTriangle size={16} /> {errorMsg}</span>
+              <button onClick={() => setErrorMsg(null)} className="text-red-300 hover:text-white text-xs">Dismiss</button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* METRICS ROW */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <StatBadge label="Total Files" value={totalFiles} icon={<FileText size={20} className="text-blue-400"/>} color="bg-blue-500/10" />
@@ -300,6 +344,79 @@ function App() {
           </Card>
 
         </div>
+
+        {/* AI ASSISTANT CARD */}
+        <Card delay={0.3}>
+          <div className="p-6 border-b border-gray-800/60 flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-white flex items-center gap-2">
+              <Bot className="text-purple-400" size={20} /> AI Operations Assistant
+            </h2>
+            <span className="text-xs text-gray-500 flex items-center gap-1">
+              <Sparkles size={12} className="text-purple-400" /> Powered by Spring AI
+            </span>
+          </div>
+          <div className="p-6 space-y-4">
+            {/* Quick prompts */}
+            <div className="flex flex-wrap gap-2">
+              {[
+                "How many files were uploaded?",
+                "Which files failed processing?",
+                "Give me a completeness summary.",
+                "What is the current system status?"
+              ].map((prompt) => (
+                <button
+                  key={prompt}
+                  onClick={() => askAI(prompt)}
+                  disabled={asking}
+                  className="text-xs bg-gray-900 hover:bg-gray-800 border border-gray-700 text-gray-300 px-3 py-1.5 rounded-full transition-colors disabled:opacity-50"
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+
+            {/* Input */}
+            <div className="flex gap-2">
+              <input
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && askAI()}
+                placeholder="Ask anything about your hotel operations data..."
+                className="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-purple-500 transition-colors"
+              />
+              <button
+                onClick={() => askAI()}
+                disabled={asking || !question.trim()}
+                className="bg-purple-600 hover:bg-purple-700 disabled:bg-gray-700 disabled:text-gray-500 px-5 py-3 rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
+              >
+                {asking ? (
+                  <>
+                    <RefreshCw size={16} className="animate-spin" /> Thinking...
+                  </>
+                ) : (
+                  <>
+                    <Send size={16} /> Ask
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Answer */}
+            <AnimatePresence>
+              {answer && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  className="bg-gray-900/70 border border-purple-700/40 rounded-lg p-4 text-sm text-gray-200 whitespace-pre-wrap leading-relaxed"
+                >
+                  {answer}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </Card>
+
       </main>
     </div>
   );
