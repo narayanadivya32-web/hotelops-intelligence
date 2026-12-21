@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   UploadCloud, CheckCircle2, XCircle, FileText, Activity,
   RefreshCw, Database, AlertTriangle, Bot, Send, Sparkles,
-  Layers, ShieldCheck, Cpu, Command
+  Layers, ShieldCheck, Cpu, Command, LogIn, LogOut, Lock
 } from 'lucide-react';
 import clsx from 'clsx';
 
@@ -23,9 +23,9 @@ interface DiagnosticData {
   failedRecords: number;
 }
 
-const Panel = ({
-  children, className, delay = 0,
-}: { children: React.ReactNode; className?: string; delay?: number }) => (
+/* ---------- Small reusable components ---------- */
+
+const Panel = ({ children, className, delay = 0 }: { children: React.ReactNode; className?: string; delay?: number }) => (
   <motion.div
     initial={{ opacity: 0, y: 20 }}
     animate={{ opacity: 1, y: 0 }}
@@ -41,9 +41,7 @@ const Panel = ({
   </motion.div>
 );
 
-const Metric = ({
-  label, value, icon, accent, sub,
-}: { label: string; value: string | number; icon: React.ReactNode; accent: string; sub?: string }) => (
+const Metric = ({ label, value, icon, accent, sub }: { label: string; value: string | number; icon: React.ReactNode; accent: string; sub?: string }) => (
   <motion.div
     initial={{ opacity: 0, y: 16 }}
     animate={{ opacity: 1, y: 0 }}
@@ -85,7 +83,126 @@ const Ring = ({ pct }: { pct: number }) => {
   );
 };
 
+/* ---------- Login screen ---------- */
+
+const LoginScreen = ({ onLogin }: { onLogin: (token: string) => void }) => {
+  const [username, setUsername] = useState('admin');
+  const [password, setPassword] = useState('admin123');
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const submit = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await axios.post('http://localhost:8080/api/auth/login', { username, password });
+      localStorage.setItem('hotelops_token', res.data.token);
+      onLogin(res.data.token);
+    } catch (err: any) {
+      const status = err?.response?.status;
+      setError(status === 401 ? 'Invalid username or password' : 'Could not reach auth service (port 8080)');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center px-6">
+      <motion.div
+        initial={{ opacity: 0, y: 24 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+        className="w-full max-w-md"
+      >
+        <Panel className="p-8">
+          <div className="flex items-center gap-3 mb-6">
+            <div className="relative">
+              <div className="absolute inset-0 bg-orange-400/30 blur-lg rounded-xl" />
+              <div className="relative bg-gradient-to-br from-orange-400 to-amber-400 p-2.5 rounded-xl shadow-md">
+                <Layers className="text-white" size={20} />
+              </div>
+            </div>
+            <div>
+              <h1 className="text-lg font-bold tracking-tight text-slate-900">
+                HotelOps <span className="bg-gradient-to-r from-orange-500 to-amber-500 bg-clip-text text-transparent">Intelligence</span>
+              </h1>
+              <p className="text-[11px] text-slate-500 font-mono">secure access required</p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[11px] uppercase tracking-wider text-slate-500 font-semibold mb-1.5">Username</label>
+              <input
+                value={username}
+                onChange={e => setUsername(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && submit()}
+                autoComplete="username"
+                className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-400/20"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] uppercase tracking-wider text-slate-500 font-semibold mb-1.5">Password</label>
+              <input
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && submit()}
+                type="password"
+                autoComplete="current-password"
+                className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-400/20"
+              />
+            </div>
+
+            {error && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                {error}
+              </div>
+            )}
+
+            <button
+              onClick={submit}
+              disabled={loading}
+              className="w-full bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 disabled:from-slate-300 disabled:to-slate-300 disabled:text-slate-500 text-white px-4 py-2.5 rounded-lg text-sm font-semibold shadow-md shadow-orange-500/20 flex items-center justify-center gap-2 transition-all"
+            >
+              {loading ? <><RefreshCw size={14} className="animate-spin" /> Signing in…</> : <><LogIn size={14} /> Sign In</>}
+            </button>
+
+            <p className="text-[11px] text-slate-400 text-center font-mono pt-1">
+              Demo credentials: admin / admin123
+            </p>
+          </div>
+        </Panel>
+
+        <div className="mt-4 text-center text-[11px] text-slate-400 font-mono flex items-center justify-center gap-1.5">
+          <Lock size={11} /> Protected by JWT authentication
+        </div>
+      </motion.div>
+    </div>
+  );
+};
+
+/* ---------- Main app ---------- */
+
 function App() {
+  const [token, setToken] = useState<string | null>(localStorage.getItem('hotelops_token'));
+
+  if (!token) {
+    return (
+      <div className="min-h-screen text-slate-900">
+        <LoginScreen onLogin={setToken} />
+      </div>
+    );
+  }
+
+  return <Dashboard token={token} onLogout={() => {
+    localStorage.removeItem('hotelops_token');
+    setToken(null);
+  }} />;
+}
+
+/* ---------- Dashboard (only renders when authenticated) ---------- */
+
+function Dashboard({ token, onLogout }: { token: string; onLogout: () => void }) {
   const [completeness, setCompleteness] = useState<CompletenessData[]>([]);
   const [failures, setFailures] = useState<DiagnosticData[]>([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -126,17 +243,24 @@ function App() {
     setIsUploading(true);
     setErrorMsg(null);
     try {
-      await axios.post('http://localhost:8080/api/files/upload', formData);
+      await axios.post('http://localhost:8080/api/files/upload', formData, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
       await fetchData();
     } catch (error: any) {
       const status = error?.response?.status;
-      const msg = error?.response?.data?.message || error?.response?.data || error?.message;
-      setErrorMsg(`Upload failed (${status || 'network'}): ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`);
+      if (status === 401 || status === 403) {
+        setErrorMsg('Session expired — please sign in again.');
+        onLogout();
+      } else {
+        const msg = error?.response?.data?.message || error?.response?.data || error?.message;
+        setErrorMsg(`Upload failed (${status || 'network'}): ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`);
+      }
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
-  }, []);
+  }, [token, onLogout]);
 
   const askAI = async (customQuestion?: string) => {
     const q = customQuestion ?? question;
@@ -188,7 +312,7 @@ function App() {
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
               </span>
-              <span className="text-xs text-emerald-700 font-medium">All systems operational</span>
+              <span className="text-xs text-emerald-700 font-medium">Authenticated</span>
             </div>
             <button
               onClick={fetchData}
@@ -196,6 +320,12 @@ function App() {
             >
               <RefreshCw size={15} className={isLoading ? 'animate-spin' : ''} />
               Sync
+            </button>
+            <button
+              onClick={onLogout}
+              className="flex items-center gap-2 text-sm text-slate-500 hover:text-slate-900 px-3 py-2 transition-colors"
+            >
+              <LogOut size={14} /> Logout
             </button>
           </div>
         </div>
@@ -478,7 +608,7 @@ function App() {
           <span>HotelOps Intelligence · microservices platform</span>
           <span className="flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            6 containers running
+            Secure session · 6 containers
           </span>
         </footer>
       </main>
