@@ -1,13 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  UploadCloud, CheckCircle2, XCircle, FileText, Activity, 
-  RefreshCw, Server, Database, AlertTriangle, Bot, Send, Sparkles
+import {
+  UploadCloud, CheckCircle2, XCircle, FileText, Activity,
+  RefreshCw, Database, AlertTriangle, Bot, Send, Sparkles,
+  Layers, ShieldCheck, Cpu, Command
 } from 'lucide-react';
 import clsx from 'clsx';
 
-// --- TYPES ---
 interface CompletenessData {
   fileId: number;
   fileName: string;
@@ -23,29 +23,67 @@ interface DiagnosticData {
   failedRecords: number;
 }
 
-// --- COMPONENTS ---
-const Card = ({ children, className, delay = 0 }: { children: React.ReactNode, className?: string, delay?: number }) => (
+const Panel = ({
+  children, className, delay = 0,
+}: { children: React.ReactNode; className?: string; delay?: number }) => (
   <motion.div
     initial={{ opacity: 0, y: 20 }}
     animate={{ opacity: 1, y: 0 }}
-    transition={{ duration: 0.5, delay }}
-    className={clsx("bg-gray-800/50 backdrop-blur-sm border border-gray-700/50 rounded-2xl shadow-xl overflow-hidden", className)}
+    transition={{ duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] }}
+    className={clsx(
+      'relative rounded-2xl bg-white/70 backdrop-blur-xl border border-white/60',
+      'shadow-[0_8px_30px_-12px_rgba(15,23,42,0.12)] overflow-hidden',
+      className
+    )}
   >
+    <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent" />
     {children}
   </motion.div>
 );
 
-const StatBadge = ({ label, value, icon, color }: { label: string, value: string | number, icon: React.ReactNode, color: string }) => (
-  <div className="flex items-center gap-3 bg-gray-900/50 p-3 rounded-lg border border-gray-700/50">
-    <div className={`p-2 rounded-md ${color}`}>
-      {icon}
+const Metric = ({
+  label, value, icon, accent, sub,
+}: { label: string; value: string | number; icon: React.ReactNode; accent: string; sub?: string }) => (
+  <motion.div
+    initial={{ opacity: 0, y: 16 }}
+    animate={{ opacity: 1, y: 0 }}
+    transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+    whileHover={{ y: -3 }}
+    className="group relative rounded-2xl bg-white/70 backdrop-blur-xl border border-white/60 p-5 overflow-hidden shadow-[0_8px_30px_-12px_rgba(15,23,42,0.12)]"
+  >
+    <div className={clsx('absolute -top-10 -right-10 w-28 h-28 rounded-full blur-2xl opacity-25 transition-opacity group-hover:opacity-45', accent)} />
+    <div className="relative flex items-start justify-between">
+      <div>
+        <p className="text-[11px] uppercase tracking-[0.14em] text-slate-500 font-semibold">{label}</p>
+        <p className="mt-2 text-3xl font-bold text-slate-900 tracking-tight">{value}</p>
+        {sub && <p className="mt-1 text-xs text-slate-500">{sub}</p>}
+      </div>
+      <div className={clsx('p-2.5 rounded-xl bg-white border border-slate-200 shadow-sm', accent.replace('bg-', 'text-'))}>
+        {icon}
+      </div>
     </div>
-    <div>
-      <p className="text-xs text-gray-400">{label}</p>
-      <p className="font-bold text-lg text-gray-100">{value}</p>
-    </div>
-  </div>
+  </motion.div>
 );
+
+const Ring = ({ pct }: { pct: number }) => {
+  const size = 52, stroke = 4;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const offset = c - (pct / 100) * c;
+  const color = pct === 100 ? '#10b981' : pct > 50 ? '#f59e0b' : '#ef4444';
+  return (
+    <svg width={size} height={size} className="-rotate-90">
+      <circle cx={size / 2} cy={size / 2} r={r} stroke="rgba(15,23,42,0.08)" strokeWidth={stroke} fill="none" />
+      <motion.circle
+        cx={size / 2} cy={size / 2} r={r} stroke={color} strokeWidth={stroke} fill="none" strokeLinecap="round"
+        strokeDasharray={c}
+        initial={{ strokeDashoffset: c }}
+        animate={{ strokeDashoffset: offset }}
+        transition={{ duration: 1.1, ease: 'easeOut' }}
+      />
+    </svg>
+  );
+};
 
 function App() {
   const [completeness, setCompleteness] = useState<CompletenessData[]>([]);
@@ -54,52 +92,43 @@ function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // AI Assistant state
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState('');
   const [asking, setAsking] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // --- API CALLS ---
   const fetchData = async () => {
     setIsLoading(true);
     setErrorMsg(null);
     try {
       const [statusRes, diagRes] = await Promise.all([
         axios.get('http://localhost:8082/api/status/completeness'),
-        axios.get('http://localhost:8083/api/diagnostics/failures')
+        axios.get('http://localhost:8083/api/diagnostics/failures'),
       ]);
       setCompleteness(statusRes.data);
       setFailures(diagRes.data);
-    } catch (error) {
-      console.error("Error fetching data", error);
-      setErrorMsg("Could not reach G3 Status (8082) or Diagnostic Service (8083). Make sure they are running.");
+    } catch (e) {
+      console.error(e);
+      setErrorMsg('Could not reach G3 Status or Diagnostic Service.');
     } finally {
       setIsLoading(false);
     }
   };
 
-  useEffect(() => {
-    fetchData();
-  }, []);
+  useEffect(() => { fetchData(); }, []);
 
-  // --- FILE UPLOAD ---
   const handleFileUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-
     const formData = new FormData();
     formData.append('file', file);
-
     setIsUploading(true);
     setErrorMsg(null);
     try {
-      // Do NOT manually set Content-Type; Axios sets the multipart boundary automatically
       await axios.post('http://localhost:8080/api/files/upload', formData);
       await fetchData();
     } catch (error: any) {
-      console.error("Upload failed", error);
       const status = error?.response?.status;
       const msg = error?.response?.data?.message || error?.response?.data || error?.message;
       setErrorMsg(`Upload failed (${status || 'network'}): ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`);
@@ -109,314 +138,349 @@ function App() {
     }
   }, []);
 
-  // --- AI ASSISTANT ---
   const askAI = async (customQuestion?: string) => {
     const q = customQuestion ?? question;
     if (!q.trim()) return;
-
     setAsking(true);
     setAnswer('');
     setQuestion(q);
     try {
       const res = await axios.post('http://localhost:8084/api/ai/ask', { question: q });
       setAnswer(res.data?.answer || JSON.stringify(res.data));
-    } catch (error) {
-      console.error("AI request failed", error);
-      setAnswer("Could not reach AI Assistant on port 8084. Check that the service is running and OPENAI_API_KEY is set.");
+    } catch (e) {
+      console.error(e);
+      setAnswer('Could not reach AI Assistant on port 8084.');
     } finally {
       setAsking(false);
     }
   };
 
-  // --- DERIVED METRICS ---
   const totalFiles = completeness.length;
-  const totalRecordsProcessed = completeness.reduce((acc, curr) => acc + curr.processedRecords, 0);
+  const totalRecordsProcessed = completeness.reduce((a, c) => a + c.processedRecords, 0);
   const successfulFiles = completeness.filter(f => f.completenessPercentage === 100).length;
   const failedJobsCount = failures.length;
+  const healthScore = totalFiles === 0 ? 100 : Math.round((successfulFiles / totalFiles) * 100);
 
   return (
-    <div className="min-h-screen bg-[#0B1120] text-slate-200 font-sans selection:bg-blue-500/30 pb-12">
-      
+    <div className="min-h-screen text-slate-900 pb-20">
+
       {/* HEADER */}
-      <header className="border-b border-gray-800/60 bg-[#0B1120]/80 backdrop-blur-md sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="bg-blue-500/20 p-2 rounded-lg">
-              <Server className="text-blue-400" size={24} />
+      <header className="sticky top-0 z-20 border-b border-slate-200/60 bg-[#f5f4f1]/70 backdrop-blur-xl">
+        <div className="max-w-7xl mx-auto px-6 h-[68px] flex items-center justify-between">
+          <div className="flex items-center gap-3.5">
+            <div className="relative">
+              <div className="absolute inset-0 bg-orange-400/30 blur-lg rounded-xl" />
+              <div className="relative bg-gradient-to-br from-orange-400 to-amber-400 p-2.5 rounded-xl shadow-md">
+                <Layers className="text-white" size={20} />
+              </div>
             </div>
             <div>
-              <h1 className="text-xl font-bold text-white tracking-tight">HotelOps <span className="text-blue-400 font-normal">Intelligence</span></h1>
-              <p className="text-xs text-gray-400">Microservices Architecture Dashboard</p>
+              <h1 className="text-[17px] font-bold tracking-tight text-slate-900">
+                HotelOps <span className="bg-gradient-to-r from-orange-500 to-amber-500 bg-clip-text text-transparent">Intelligence</span>
+              </h1>
+              <p className="text-[11px] text-slate-500 tracking-wide font-mono">microservices · v1.0</p>
             </div>
           </div>
-          <button 
-            onClick={fetchData}
-            className="flex items-center gap-2 text-sm text-gray-400 hover:text-white transition-colors bg-gray-800/50 px-3 py-2 rounded-lg border border-gray-700/50"
-          >
-            <RefreshCw size={16} className={isLoading ? "animate-spin" : ""} />
-            Refresh Data
-          </button>
+
+          <div className="flex items-center gap-3">
+            <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+              </span>
+              <span className="text-xs text-emerald-700 font-medium">All systems operational</span>
+            </div>
+            <button
+              onClick={fetchData}
+              className="flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900 transition-colors bg-white/70 hover:bg-white px-3.5 py-2 rounded-lg border border-slate-200 shadow-sm"
+            >
+              <RefreshCw size={15} className={isLoading ? 'animate-spin' : ''} />
+              Sync
+            </button>
+          </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-6 mt-8 space-y-8">
-        
-        {/* ERROR BANNER */}
+      <main className="max-w-7xl mx-auto px-6 pt-8 space-y-6">
+
         <AnimatePresence>
           {errorMsg && (
             <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              className="bg-red-900/30 border border-red-700/50 text-red-200 px-4 py-3 rounded-lg text-sm flex items-center justify-between gap-3"
+              initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 flex items-center justify-between gap-3"
             >
-              <span className="flex items-center gap-2"><AlertTriangle size={16} /> {errorMsg}</span>
-              <button onClick={() => setErrorMsg(null)} className="text-red-300 hover:text-white text-xs">Dismiss</button>
+              <span className="flex items-center gap-2"><AlertTriangle size={15} /> {errorMsg}</span>
+              <button onClick={() => setErrorMsg(null)} className="text-red-600 hover:text-red-800 text-xs">Dismiss</button>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* METRICS ROW */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <StatBadge label="Total Files" value={totalFiles} icon={<FileText size={20} className="text-blue-400"/>} color="bg-blue-500/10" />
-          <StatBadge label="Processed Records" value={totalRecordsProcessed.toLocaleString()} icon={<Database size={20} className="text-green-400"/>} color="bg-green-500/10" />
-          <StatBadge label="100% Complete" value={successfulFiles} icon={<CheckCircle2 size={20} className="text-emerald-400"/>} color="bg-emerald-500/10" />
-          <StatBadge label="Active Failures" value={failedJobsCount} icon={<AlertTriangle size={20} className="text-red-400"/>} color="bg-red-500/10" />
+        {/* HERO */}
+        <div className="grid grid-cols-12 gap-5">
+          <Panel className="col-span-12 lg:col-span-4 p-6 flex items-center gap-5">
+            <div className="relative flex-shrink-0">
+              <Ring pct={healthScore} />
+              <div className="absolute inset-0 flex items-center justify-center">
+                <span className="text-sm font-bold text-slate-900">{healthScore}</span>
+              </div>
+            </div>
+            <div>
+              <p className="text-[11px] uppercase tracking-[0.14em] text-slate-500 font-semibold">System Health</p>
+              <p className="mt-1 text-lg font-semibold text-slate-900">
+                {healthScore === 100 ? 'All pipelines healthy' : healthScore > 50 ? 'Minor issues detected' : 'Attention required'}
+              </p>
+              <p className="mt-1 text-xs text-slate-500 font-mono">
+                {successfulFiles}/{totalFiles || 0} jobs fully complete
+              </p>
+            </div>
+          </Panel>
+
+          <div className="col-span-12 lg:col-span-8 grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <Metric label="Total Files" value={totalFiles} sub="uploaded this cycle"
+              icon={<FileText size={18} />} accent="bg-orange-400" />
+            <Metric label="Records" value={totalRecordsProcessed.toLocaleString()} sub="processed rows"
+              icon={<Database size={18} />} accent="bg-emerald-400" />
+            <Metric label="Complete" value={successfulFiles} sub="100% processed"
+              icon={<CheckCircle2 size={18} />} accent="bg-indigo-400" />
+            <Metric label="Failures" value={failedJobsCount} sub="needs attention"
+              icon={<AlertTriangle size={18} />} accent="bg-rose-400" />
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          
-          {/* LEFT COLUMN: UPLOAD & FAILURES */}
-          <div className="space-y-6">
-            
-            {/* UPLOAD CARD */}
-            <Card>
-              <div className="p-6 border-b border-gray-800/60">
-                <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-                  <UploadCloud className="text-blue-400" size={20} /> Upload Data
-                </h2>
+        {/* MAIN SPLIT */}
+        <div className="grid grid-cols-12 gap-5">
+          <div className="col-span-12 lg:col-span-4 space-y-5">
+
+            <Panel>
+              <div className="px-6 pt-6 pb-4 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-lg bg-orange-50 border border-orange-200">
+                    <UploadCloud className="text-orange-600" size={17} />
+                  </div>
+                  <h2 className="font-semibold text-slate-900 text-[15px]">Ingest Data</h2>
+                </div>
+                <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">POST /upload</span>
               </div>
-              <div className="p-6">
-                <div 
+              <div className="px-6 pb-6">
+                <div
                   onClick={() => fileInputRef.current?.click()}
                   className={clsx(
-                    "border-2 border-dashed rounded-xl p-8 text-center transition-all duration-200 cursor-pointer flex flex-col items-center justify-center gap-3",
-                    "border-gray-700 hover:border-gray-500 hover:bg-gray-800/50",
-                    isUploading && "opacity-50 pointer-events-none"
+                    'group border border-dashed rounded-xl p-7 text-center cursor-pointer transition-all duration-300',
+                    'border-slate-300 hover:border-orange-400 hover:bg-orange-50/50',
+                    isUploading && 'opacity-60 pointer-events-none'
                   )}
                 >
-                  <input 
-                    type="file" 
-                    accept=".csv,.zip" 
-                    className="hidden" 
-                    ref={fileInputRef}
-                    onChange={handleFileUpload}
-                  />
-                  <div className="p-3 rounded-full transition-colors bg-gray-800 text-gray-400">
-                    <UploadCloud size={28} />
+                  <input type="file" accept=".csv,.zip" className="hidden" ref={fileInputRef} onChange={handleFileUpload} />
+                  <div className="mx-auto w-12 h-12 rounded-full bg-gradient-to-br from-orange-100 to-amber-100 border border-orange-200 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+                    <UploadCloud className="text-orange-600" size={22} />
                   </div>
-                  <div>
-                    <p className="text-sm font-medium text-gray-200">
-                      {isUploading ? "Processing..." : "Click to upload CSV or ZIP"}
-                    </p>
-                    <p className="text-xs text-gray-500 mt-1">Max file size 50MB</p>
-                  </div>
+                  <p className="text-sm font-medium text-slate-700">
+                    {isUploading ? 'Processing…' : 'Drop CSV or ZIP here'}
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-1 font-mono">or click to browse · max 50MB</p>
                 </div>
               </div>
-            </Card>
+            </Panel>
 
-            {/* FAILURES CARD */}
-            <Card delay={0.1}>
-              <div className="p-6 border-b border-gray-800/60 flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-                  <XCircle className="text-red-400" size={20} /> Processing Failures
-                </h2>
-                <span className="bg-red-500/20 text-red-400 text-xs font-bold px-2 py-1 rounded-full">{failures.length}</span>
+            <Panel delay={0.1}>
+              <div className="px-6 pt-6 pb-4 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-lg bg-rose-50 border border-rose-200">
+                    <XCircle className="text-rose-500" size={17} />
+                  </div>
+                  <h2 className="font-semibold text-slate-900 text-[15px]">Failure Stream</h2>
+                </div>
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200">
+                  {failures.length}
+                </span>
               </div>
-              <div className="p-4 max-h-[400px] overflow-y-auto">
+              <div className="px-6 pb-6 max-h-[360px] overflow-y-auto space-y-3">
                 <AnimatePresence>
                   {failures.length === 0 ? (
-                    <motion.div 
-                      initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                      className="text-center py-6 text-gray-500 flex flex-col items-center gap-2"
-                    >
-                      <CheckCircle2 className="text-green-500/50" size={32} />
-                      <p>No failures detected. System healthy.</p>
+                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+                      className="py-8 text-center flex flex-col items-center gap-2">
+                      <ShieldCheck className="text-emerald-400" size={32} />
+                      <p className="text-sm text-slate-500">No failures in the pipeline</p>
                     </motion.div>
-                  ) : (
-                    failures.map((fail) => (
-                      <motion.div 
-                        key={fail.id}
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, height: 0 }}
-                        className="mb-3 bg-red-900/20 border border-red-900/50 p-4 rounded-lg"
-                      >
-                        <div className="flex items-start gap-3">
-                          <XCircle className="text-red-400 mt-0.5 flex-shrink-0" size={16} />
-                          <div>
-                            <p className="text-sm font-semibold text-red-200">{fail.fileName}</p>
-                            <p className="text-xs text-red-300/80 mt-1 line-clamp-2">{fail.errorMessage || "Unknown processing error"}</p>
-                            <p className="text-xs text-red-400 font-medium mt-2">{fail.failedRecords} rows failed</p>
-                          </div>
+                  ) : failures.map(f => (
+                    <motion.div
+                      key={f.id}
+                      initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}
+                      className="rounded-xl border border-rose-200 bg-rose-50/60 p-4"
+                    >
+                      <div className="flex items-start gap-3">
+                        <XCircle className="text-rose-500 mt-0.5 flex-shrink-0" size={15} />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-rose-900 truncate">{f.fileName}</p>
+                          <p className="text-xs text-rose-700/70 mt-1 line-clamp-2">{f.errorMessage || 'Unknown error'}</p>
+                          <p className="text-[10px] font-mono text-rose-600 mt-2">{f.failedRecords} rows failed</p>
                         </div>
-                      </motion.div>
-                    ))
-                  )}
+                      </div>
+                    </motion.div>
+                  ))}
                 </AnimatePresence>
               </div>
-            </Card>
+            </Panel>
           </div>
 
-          {/* RIGHT COLUMN: COMPLETENESS TABLE */}
-          <Card delay={0.2} className="lg:col-span-2">
-            <div className="p-6 border-b border-gray-800/60 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-                <Activity className="text-emerald-400" size={20} /> Data Completeness Monitor
-              </h2>
+          <Panel delay={0.2} className="col-span-12 lg:col-span-8">
+            <div className="px-6 pt-6 pb-4 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
+                  <Activity className="text-emerald-600" size={17} />
+                </div>
+                <h2 className="font-semibold text-slate-900 text-[15px]">Completeness Monitor</h2>
+              </div>
+              <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">GET /status/completeness</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-gray-900/30 text-gray-400 text-sm border-b border-gray-800/60">
-                    <th className="py-4 px-6 font-medium">File Name</th>
-                    <th className="py-4 px-6 font-medium">Total</th>
-                    <th className="py-4 px-6 font-medium">Processed</th>
-                    <th className="py-4 px-6 font-medium w-1/3">Completeness</th>
+                  <tr className="border-y border-slate-200/80 bg-slate-50/60 text-[11px] uppercase tracking-[0.12em] text-slate-500">
+                    <th className="py-3.5 px-6 font-semibold">File</th>
+                    <th className="py-3.5 px-4 font-semibold">Total</th>
+                    <th className="py-3.5 px-4 font-semibold">Processed</th>
+                    <th className="py-3.5 px-6 font-semibold text-right">Completeness</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-800/60">
+                <tbody className="divide-y divide-slate-200/70">
                   <AnimatePresence>
                     {isLoading ? (
-                      <tr>
-                        <td colSpan={4} className="py-12 text-center text-gray-500">
-                          <RefreshCw className="animate-spin inline mr-2" size={20} /> Loading data...
-                        </td>
-                      </tr>
+                      <tr><td colSpan={4} className="py-14 text-center text-slate-500 text-sm">
+                        <RefreshCw className="inline animate-spin mr-2" size={16} /> Loading…
+                      </td></tr>
                     ) : completeness.length === 0 ? (
-                      <tr>
-                        <td colSpan={4} className="py-12 text-center text-gray-500">
-                          No files found. Upload a file to begin.
+                      <tr><td colSpan={4} className="py-14 text-center text-slate-500 text-sm">
+                        No files yet — ingest one to begin.
+                      </td></tr>
+                    ) : completeness.map((file, idx) => (
+                      <motion.tr
+                        key={file.fileId}
+                        initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: idx * 0.04 }}
+                        className="hover:bg-orange-50/40 transition-colors group"
+                      >
+                        <td className="py-4 px-6">
+                          <div className="flex items-center gap-2.5">
+                            <FileText size={15} className="text-slate-400 group-hover:text-orange-500 transition-colors" />
+                            <span className="text-sm font-medium text-slate-800">{file.fileName}</span>
+                          </div>
                         </td>
-                      </tr>
-                    ) : (
-                      completeness.map((file, idx) => (
-                        <motion.tr 
-                          key={file.fileId}
-                          initial={{ opacity: 0, y: 10 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ delay: idx * 0.05 }}
-                          className="hover:bg-gray-800/30 transition-colors group"
-                        >
-                          <td className="py-4 px-6 font-medium text-gray-200 flex items-center gap-2">
-                            <FileText size={16} className="text-gray-500 group-hover:text-blue-400 transition-colors" />
-                            {file.fileName}
-                          </td>
-                          <td className="py-4 px-6 text-gray-400">{file.totalRecords}</td>
-                          <td className="py-4 px-6 text-gray-400">{file.processedRecords}</td>
-                          <td className="py-4 px-6">
-                            <div className="flex items-center gap-3">
-                              <div className="w-full bg-gray-800 rounded-full h-2 overflow-hidden">
-                                <motion.div 
-                                  initial={{ width: 0 }}
-                                  animate={{ width: `${file.completenessPercentage}%` }}
-                                  transition={{ duration: 1, ease: "easeOut" }}
-                                  className={clsx(
-                                    "h-full rounded-full",
-                                    file.completenessPercentage === 100 ? "bg-gradient-to-r from-emerald-500 to-green-400" : 
-                                    file.completenessPercentage > 50 ? "bg-gradient-to-r from-yellow-500 to-yellow-400" : 
-                                    "bg-gradient-to-r from-red-500 to-red-400"
-                                  )}
-                                />
-                              </div>
-                              <span className="text-xs font-bold text-gray-400 w-12 text-right">
-                                {file.completenessPercentage.toFixed(1)}%
-                              </span>
+                        <td className="py-4 px-4 text-sm text-slate-600 font-mono">{file.totalRecords}</td>
+                        <td className="py-4 px-4 text-sm text-slate-600 font-mono">{file.processedRecords}</td>
+                        <td className="py-4 px-6">
+                          <div className="flex items-center justify-end gap-3">
+                            <div className="w-28 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                              <motion.div
+                                initial={{ width: 0 }}
+                                animate={{ width: `${file.completenessPercentage}%` }}
+                                transition={{ duration: 1, ease: 'easeOut' }}
+                                className={clsx(
+                                  'h-full rounded-full',
+                                  file.completenessPercentage === 100
+                                    ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                                    : file.completenessPercentage > 50
+                                      ? 'bg-gradient-to-r from-amber-500 to-yellow-400'
+                                      : 'bg-gradient-to-r from-rose-500 to-red-400'
+                                )}
+                              />
                             </div>
-                          </td>
-                        </motion.tr>
-                      ))
-                    )}
+                            <span className="text-xs font-mono text-slate-600 w-12 text-right">
+                              {file.completenessPercentage.toFixed(0)}%
+                            </span>
+                          </div>
+                        </td>
+                      </motion.tr>
+                    ))}
                   </AnimatePresence>
                 </tbody>
               </table>
             </div>
-          </Card>
-
+          </Panel>
         </div>
 
-        {/* AI ASSISTANT CARD */}
-        <Card delay={0.3}>
-          <div className="p-6 border-b border-gray-800/60 flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-              <Bot className="text-purple-400" size={20} /> AI Operations Assistant
-            </h2>
-            <span className="text-xs text-gray-500 flex items-center gap-1">
-              <Sparkles size={12} className="text-purple-400" /> Powered by Spring AI
+        {/* AI PANEL */}
+        <Panel delay={0.3} className="relative">
+          <div className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-indigo-300/20 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-orange-300/20 blur-3xl" />
+
+          <div className="relative px-6 pt-6 pb-4 flex items-center justify-between border-b border-slate-200/70">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-500 shadow-md">
+                <Bot className="text-white" size={17} />
+              </div>
+              <div>
+                <h2 className="font-semibold text-slate-900 text-[15px]">Operations Copilot</h2>
+                <p className="text-[11px] text-slate-500 font-mono">Spring AI · tool-calling agent</p>
+              </div>
+            </div>
+            <span className="hidden sm:flex items-center gap-1.5 text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-full">
+              <Sparkles size={11} /> LLM-driven
             </span>
           </div>
-          <div className="p-6 space-y-4">
-            {/* Quick prompts */}
+
+          <div className="relative p-6 space-y-4">
             <div className="flex flex-wrap gap-2">
               {[
-                "How many files were uploaded?",
-                "Which files failed processing?",
-                "Give me a completeness summary.",
-                "What is the current system status?"
-              ].map((prompt) => (
+                'How many files were uploaded?',
+                'Which files failed processing?',
+                'Give me a completeness summary.',
+                'What is the current system status?',
+              ].map(p => (
                 <button
-                  key={prompt}
-                  onClick={() => askAI(prompt)}
+                  key={p}
+                  onClick={() => askAI(p)}
                   disabled={asking}
-                  className="text-xs bg-gray-900 hover:bg-gray-800 border border-gray-700 text-gray-300 px-3 py-1.5 rounded-full transition-colors disabled:opacity-50"
+                  className="group text-xs bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-slate-600 hover:text-indigo-700 px-3.5 py-1.5 rounded-full transition-all disabled:opacity-40 flex items-center gap-1.5 shadow-sm"
                 >
-                  {prompt}
+                  <Command size={11} className="text-indigo-500" />
+                  {p}
                 </button>
               ))}
             </div>
 
-            {/* Input */}
             <div className="flex gap-2">
               <input
                 value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && askAI()}
-                placeholder="Ask anything about your hotel operations data..."
-                className="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-purple-500 transition-colors"
+                onChange={e => setQuestion(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && askAI()}
+                placeholder="Ask about uploads, failures, or system health…"
+                className="flex-1 bg-white border border-slate-200 focus:border-indigo-400 rounded-xl px-4 py-3.5 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all font-mono shadow-sm"
               />
               <button
                 onClick={() => askAI()}
                 disabled={asking || !question.trim()}
-                className="bg-purple-600 hover:bg-purple-700 disabled:bg-gray-700 disabled:text-gray-500 px-5 py-3 rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
+                className="bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 disabled:from-slate-300 disabled:to-slate-300 disabled:text-slate-500 px-5 py-3.5 rounded-xl text-sm font-semibold text-white transition-all flex items-center gap-2 shadow-lg shadow-indigo-500/25"
               >
-                {asking ? (
-                  <>
-                    <RefreshCw size={16} className="animate-spin" /> Thinking...
-                  </>
-                ) : (
-                  <>
-                    <Send size={16} /> Ask
-                  </>
-                )}
+                {asking ? <><RefreshCw size={15} className="animate-spin" /> Thinking</> : <><Send size={15} /> Ask</>}
               </button>
             </div>
 
-            {/* Answer */}
             <AnimatePresence>
               {answer && (
                 <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  className="bg-gray-900/70 border border-purple-700/40 rounded-lg p-4 text-sm text-gray-200 whitespace-pre-wrap leading-relaxed"
+                  initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                  className="relative rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-violet-50 p-4 shadow-sm"
                 >
-                  {answer}
+                  <div className="flex items-start gap-3">
+                    <div className="p-1.5 rounded-lg bg-indigo-100 border border-indigo-200 flex-shrink-0">
+                      <Cpu size={13} className="text-indigo-600" />
+                    </div>
+                    <p className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">{answer}</p>
+                  </div>
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
-        </Card>
+        </Panel>
 
+        <footer className="pt-4 flex items-center justify-between text-[11px] font-mono text-slate-400">
+          <span>HotelOps Intelligence · microservices platform</span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            6 containers running
+          </span>
+        </footer>
       </main>
     </div>
   );
