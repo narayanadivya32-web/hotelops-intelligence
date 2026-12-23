@@ -63,16 +63,29 @@ services:
       - g3-status-service
       - diagnostic-service
 
+  api-gateway:
+    build: ./api-gateway
+    container_name: hotelops-gateway
+    ports:
+      - "8085:8085"
+    environment:
+      FILE_PORTAL_URI: http://travelcom:8080
+      G3_STATUS_URI: http://g3-status-service:8082
+      DIAGNOSTICS_URI: http://diagnostic-service:8083
+      AI_ASSISTANT_URI: http://ai-assistant-service:8084
+    depends_on:
+      - travelcom
+      - g3-status-service
+      - diagnostic-service
+      - ai-assistant-service
+
   frontend:
     build: ./hotelops-frontend
     container_name: hotelops-frontend
     ports:
       - "5173:80"
     depends_on:
-      - travelcom
-      - g3-status-service
-      - diagnostic-service
-      - ai-assistant-service
+      - api-gateway
 
 volumes:
   mysql_data:

@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 
+const API_BASE = import.meta.env.VITE_API_BASE ?? 'http://localhost:8085';
+
 interface CompletenessData {
   fileId: number;
   fileName: string;
@@ -95,12 +97,12 @@ const LoginScreen = ({ onLogin }: { onLogin: (token: string) => void }) => {
     setError(null);
     setLoading(true);
     try {
-      const res = await axios.post('http://localhost:8080/api/auth/login', { username, password });
+      const res = await axios.post(`${API_BASE}/api/auth/login`, { username, password });
       localStorage.setItem('hotelops_token', res.data.token);
       onLogin(res.data.token);
     } catch (err: any) {
       const status = err?.response?.status;
-      setError(status === 401 ? 'Invalid username or password' : 'Could not reach auth service (port 8080)');
+      setError(status === 401 ? 'Invalid username or password' : `Could not reach auth service (${API_BASE})`);
     } finally {
       setLoading(false);
     }
@@ -220,14 +222,14 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     setErrorMsg(null);
     try {
       const [statusRes, diagRes] = await Promise.all([
-        axios.get('http://localhost:8082/api/status/completeness'),
-        axios.get('http://localhost:8083/api/diagnostics/failures'),
+        axios.get(`${API_BASE}/api/status/completeness`),
+        axios.get(`${API_BASE}/api/diagnostics/failures`),
       ]);
       setCompleteness(statusRes.data);
       setFailures(diagRes.data);
     } catch (e) {
       console.error(e);
-      setErrorMsg('Could not reach G3 Status or Diagnostic Service.');
+      setErrorMsg(`Could not reach the API Gateway at ${API_BASE}.`);
     } finally {
       setIsLoading(false);
     }
@@ -243,7 +245,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     setIsUploading(true);
     setErrorMsg(null);
     try {
-      await axios.post('http://localhost:8080/api/files/upload', formData, {
+      await axios.post(`${API_BASE}/api/files/upload`, formData, {
         headers: { Authorization: `Bearer ${token}` },
       });
       await fetchData();
@@ -269,11 +271,11 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     setAnswer('');
     setQuestion(q);
     try {
-      const res = await axios.post('http://localhost:8084/api/ai/ask', { question: q });
+      const res = await axios.post(`${API_BASE}/api/ai/ask`, { question: q });
       setAnswer(res.data?.answer || JSON.stringify(res.data));
     } catch (e) {
       console.error(e);
-      setAnswer('Could not reach AI Assistant on port 8084.');
+      setAnswer(`Could not reach AI Assistant through the gateway (${API_BASE}).`);
     } finally {
       setAsking(false);
     }
@@ -608,7 +610,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
           <span>HotelOps Intelligence · microservices platform</span>
           <span className="flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Secure session · 6 containers
+            Secure session · 7 containers
           </span>
         </footer>
       </main>
