@@ -8,6 +8,8 @@ spring:
     gateway:
       server:
         webmvc:
+          default-filters:
+            - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
           routes:
             - id: file-portal-auth
               uri: ${FILE_PORTAL_URI:http://localhost:8080}

@@ -7,6 +7,9 @@ import com.travelcom.travelcom.repository.RateRecordRepository;
 import com.travelcom.travelcom.repository.UploadedFileRepository;
 import com.travelcom.travelcom.service.FileProcessingService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -41,9 +44,13 @@ public class FileUploadController {
     }
 
     // 2. Get all uploaded files (History)
+    // 2. Get all uploaded files (paged, newest first)
     @GetMapping
-    public ResponseEntity<List<UploadedFile>> getAllFiles() {
-        return ResponseEntity.ok(uploadedFileRepository.findAll());
+    public ResponseEntity<Page<UploadedFile>> getAllFiles(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        Pageable pageable = PageRequest.of(page, size);
+        return ResponseEntity.ok(uploadedFileRepository.findAllByOrderByUploadedAtDesc(pageable));
     }
 
     // 3. Get details of a specific file

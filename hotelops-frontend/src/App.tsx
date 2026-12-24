@@ -4,11 +4,13 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   UploadCloud, CheckCircle2, XCircle, FileText, Activity,
   RefreshCw, Database, AlertTriangle, Bot, Send, Sparkles,
-  Layers, ShieldCheck, Cpu, Command, LogIn, LogOut, Lock
+  Layers, ShieldCheck, Cpu, Command, LogIn, LogOut, Lock,
+  ChevronLeft, ChevronRight, Image as ImageIcon, X
 } from 'lucide-react';
 import clsx from 'clsx';
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? 'http://localhost:8085';
+const ROWS_PER_PAGE = 5;
 
 interface CompletenessData {
   fileId: number;
@@ -25,10 +27,16 @@ interface DiagnosticData {
   failedRecords: number;
 }
 
+interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 /* ---------- Small reusable components ---------- */
 
-const Panel = ({ children, className, delay = 0 }: { children: React.ReactNode; className?: string; delay?: number }) => (
+const Panel = ({ children, className, delay = 0, id }: { children: React.ReactNode; className?: string; delay?: number; id?: string }) => (
   <motion.div
+    id={id}
     initial={{ opacity: 0, y: 20 }}
     animate={{ opacity: 1, y: 0 }}
     transition={{ duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] }}
@@ -43,13 +51,21 @@ const Panel = ({ children, className, delay = 0 }: { children: React.ReactNode; 
   </motion.div>
 );
 
-const Metric = ({ label, value, icon, accent, sub }: { label: string; value: string | number; icon: React.ReactNode; accent: string; sub?: string }) => (
+const Metric = ({ label, value, icon, accent, sub, onClick }: {
+  label: string; value: string | number; icon: React.ReactNode;
+  accent: string; sub?: string; onClick?: () => void;
+}) => (
   <motion.div
     initial={{ opacity: 0, y: 16 }}
     animate={{ opacity: 1, y: 0 }}
     transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
     whileHover={{ y: -3 }}
-    className="group relative rounded-2xl bg-white/70 backdrop-blur-xl border border-white/60 p-5 overflow-hidden shadow-[0_8px_30px_-12px_rgba(15,23,42,0.12)]"
+    onClick={onClick}
+    className={clsx(
+      'group relative rounded-2xl bg-white/70 backdrop-blur-xl border border-white/60 p-5 overflow-hidden',
+      'shadow-[0_8px_30px_-12px_rgba(15,23,42,0.12)]',
+      onClick && 'cursor-pointer hover:border-orange-300 transition-colors'
+    )}
   >
     <div className={clsx('absolute -top-10 -right-10 w-28 h-28 rounded-full blur-2xl opacity-25 transition-opacity group-hover:opacity-45', accent)} />
     <div className="relative flex items-start justify-between">
@@ -202,7 +218,7 @@ function App() {
   }} />;
 }
 
-/* ---------- Dashboard (only renders when authenticated) ---------- */
+/* ---------- Dashboard ---------- */
 
 function Dashboard({ token, onLogout }: { token: string; onLogout: () => void }) {
   const [completeness, setCompleteness] = useState<CompletenessData[]>([]);
@@ -211,31 +227,54 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // AI state
   const [question, setQuestion] = useState('');
-  const [answer, setAnswer] = useState('');
   const [asking, setAsking] = useState(false);
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
+  const [aiImage, setAiImage] = useState<File | null>(null);
+  const [aiImagePreview, setAiImagePreview] = useState<string | null>(null);
+
+  // Pagination state
+  const [tablePage, setTablePage] = useState(0);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const aiImageInputRef = useRef<HTMLInputElement>(null);
 
+  /* Resilient fetch — one failing service doesn't blank the dashboard */
   const fetchData = async () => {
     setIsLoading(true);
     setErrorMsg(null);
-    try {
-      const [statusRes, diagRes] = await Promise.all([
-        axios.get(`${API_BASE}/api/status/completeness`),
-        axios.get(`${API_BASE}/api/diagnostics/failures`),
-      ]);
-      setCompleteness(statusRes.data);
-      setFailures(diagRes.data);
-    } catch (e) {
-      console.error(e);
-      setErrorMsg(`Could not reach the API Gateway at ${API_BASE}.`);
-    } finally {
-      setIsLoading(false);
+
+    const results = await Promise.allSettled([
+      axios.get(`${API_BASE}/api/status/completeness`),
+      axios.get(`${API_BASE}/api/diagnostics/failures`),
+    ]);
+
+    const [statusRes, diagRes] = results;
+
+    if (statusRes.status === 'fulfilled') {
+      setCompleteness(statusRes.value.data);
     }
+    if (diagRes.status === 'fulfilled') {
+      setFailures(diagRes.value.data);
+    }
+
+    if (statusRes.status === 'rejected' || diagRes.status === 'rejected') {
+      const failed: string[] = [];
+      if (statusRes.status === 'rejected') failed.push('G3 Status (8082)');
+      if (diagRes.status === 'rejected') failed.push('Diagnostics (8083)');
+      setErrorMsg(`Partial outage: ${failed.join(', ')} unreachable via ${API_BASE}. Other data still shown.`);
+    }
+
+    setIsLoading(false);
   };
 
   useEffect(() => { fetchData(); }, []);
+  useEffect(() => { setTablePage(0); }, [completeness.length]);
+
+  const scrollTo = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const handleFileUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -264,18 +303,51 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     }
   }, [token, onLogout]);
 
+  const handleAiImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAiImage(file);
+    const url = URL.createObjectURL(file);
+    setAiImagePreview(url);
+  };
+
+  const clearAiImage = () => {
+    if (aiImagePreview) URL.revokeObjectURL(aiImagePreview);
+    setAiImage(null);
+    setAiImagePreview(null);
+    if (aiImageInputRef.current) aiImageInputRef.current.value = '';
+  };
+
   const askAI = async (customQuestion?: string) => {
     const q = customQuestion ?? question;
-    if (!q.trim()) return;
+    if (!q.trim() && !aiImage) return;
+
     setAsking(true);
-    setAnswer('');
     setQuestion(q);
+
+    // Append user message to history
+    setChatHistory(prev => [...prev, { role: 'user', content: q || '(image attached)' }]);
+
     try {
-      const res = await axios.post(`${API_BASE}/api/ai/ask`, { question: q });
-      setAnswer(res.data?.answer || JSON.stringify(res.data));
+      let answerText: string;
+
+      if (aiImage) {
+        const fd = new FormData();
+        fd.append('image', aiImage);
+        if (q.trim()) fd.append('question', q);
+        const res = await axios.post(`${API_BASE}/api/ai/ask-image`, fd);
+        answerText = res.data?.answer || JSON.stringify(res.data);
+        clearAiImage();
+      } else {
+        const res = await axios.post(`${API_BASE}/api/ai/ask`, { question: q });
+        answerText = res.data?.answer || JSON.stringify(res.data);
+      }
+
+      setChatHistory(prev => [...prev, { role: 'assistant', content: answerText }]);
+      setQuestion('');
     } catch (e) {
       console.error(e);
-      setAnswer(`Could not reach AI Assistant through the gateway (${API_BASE}).`);
+      setChatHistory(prev => [...prev, { role: 'assistant', content: `Could not reach AI Assistant via gateway (${API_BASE}).` }]);
     } finally {
       setAsking(false);
     }
@@ -286,6 +358,12 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const successfulFiles = completeness.filter(f => f.completenessPercentage === 100).length;
   const failedJobsCount = failures.length;
   const healthScore = totalFiles === 0 ? 100 : Math.round((successfulFiles / totalFiles) * 100);
+
+  const totalTablePages = Math.max(1, Math.ceil(completeness.length / ROWS_PER_PAGE));
+  const pagedCompleteness = completeness.slice(
+    tablePage * ROWS_PER_PAGE,
+    (tablePage + 1) * ROWS_PER_PAGE
+  );
 
   return (
     <div className="min-h-screen text-slate-900 pb-20">
@@ -369,13 +447,17 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
 
           <div className="col-span-12 lg:col-span-8 grid grid-cols-2 lg:grid-cols-4 gap-4">
             <Metric label="Total Files" value={totalFiles} sub="uploaded this cycle"
-              icon={<FileText size={18} />} accent="bg-orange-400" />
+              icon={<FileText size={18} />} accent="bg-orange-400"
+              onClick={() => scrollTo('completeness-section')} />
             <Metric label="Records" value={totalRecordsProcessed.toLocaleString()} sub="processed rows"
-              icon={<Database size={18} />} accent="bg-emerald-400" />
+              icon={<Database size={18} />} accent="bg-emerald-400"
+              onClick={() => scrollTo('completeness-section')} />
             <Metric label="Complete" value={successfulFiles} sub="100% processed"
-              icon={<CheckCircle2 size={18} />} accent="bg-indigo-400" />
+              icon={<CheckCircle2 size={18} />} accent="bg-indigo-400"
+              onClick={() => scrollTo('completeness-section')} />
             <Metric label="Failures" value={failedJobsCount} sub="needs attention"
-              icon={<AlertTriangle size={18} />} accent="bg-rose-400" />
+              icon={<AlertTriangle size={18} />} accent="bg-rose-400"
+              onClick={() => scrollTo('failure-section')} />
           </div>
         </div>
 
@@ -414,7 +496,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
               </div>
             </Panel>
 
-            <Panel delay={0.1}>
+            <Panel delay={0.1} id="failure-section">
               <div className="px-6 pt-6 pb-4 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2 rounded-lg bg-rose-50 border border-rose-200">
@@ -455,7 +537,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
             </Panel>
           </div>
 
-          <Panel delay={0.2} className="col-span-12 lg:col-span-8">
+          <Panel delay={0.2} className="col-span-12 lg:col-span-8" id="completeness-section">
             <div className="px-6 pt-6 pb-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
@@ -485,7 +567,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
                       <tr><td colSpan={4} className="py-14 text-center text-slate-500 text-sm">
                         No files yet — ingest one to begin.
                       </td></tr>
-                    ) : completeness.map((file, idx) => (
+                    ) : pagedCompleteness.map((file, idx) => (
                       <motion.tr
                         key={file.fileId}
                         initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
@@ -528,10 +610,34 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
                 </tbody>
               </table>
             </div>
+
+            {totalTablePages > 1 && (
+              <div className="flex items-center justify-between px-6 py-4 border-t border-slate-200/70 bg-slate-50/30">
+                <span className="text-xs text-slate-500 font-mono">
+                  Page {tablePage + 1} of {totalTablePages} · {completeness.length} files
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setTablePage(p => Math.max(0, p - 1))}
+                    disabled={tablePage === 0}
+                    className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white disabled:opacity-40 hover:bg-orange-50 hover:border-orange-300 transition-colors"
+                  >
+                    <ChevronLeft size={14} /> Previous
+                  </button>
+                  <button
+                    onClick={() => setTablePage(p => Math.min(totalTablePages - 1, p + 1))}
+                    disabled={tablePage >= totalTablePages - 1}
+                    className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white disabled:opacity-40 hover:bg-orange-50 hover:border-orange-300 transition-colors"
+                  >
+                    Next <ChevronRight size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
           </Panel>
         </div>
 
-        {/* AI PANEL */}
+        {/* AI PANEL — enhanced with image upload + chat history */}
         <Panel delay={0.3} className="relative">
           <div className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-indigo-300/20 blur-3xl" />
           <div className="pointer-events-none absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-orange-300/20 blur-3xl" />
@@ -543,15 +649,27 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
               </div>
               <div>
                 <h2 className="font-semibold text-slate-900 text-[15px]">Operations Copilot</h2>
-                <p className="text-[11px] text-slate-500 font-mono">Spring AI · tool-calling agent</p>
+                <p className="text-[11px] text-slate-500 font-mono">Spring AI · tool-calling · vision</p>
               </div>
             </div>
-            <span className="hidden sm:flex items-center gap-1.5 text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-full">
-              <Sparkles size={11} /> LLM-driven
-            </span>
+            <div className="flex items-center gap-2">
+              {chatHistory.length > 0 && (
+                <button
+                  onClick={() => setChatHistory([])}
+                  className="text-[11px] text-slate-400 hover:text-slate-600 px-2.5 py-1 rounded-full border border-slate-200"
+                >
+                  Clear chat
+                </button>
+              )}
+              <span className="hidden sm:flex items-center gap-1.5 text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-full">
+                <Sparkles size={11} /> LLM-driven
+              </span>
+            </div>
           </div>
 
           <div className="relative p-6 space-y-4">
+
+            {/* Quick prompts */}
             <div className="flex flex-wrap gap-2">
               {[
                 'How many files were uploaded?',
@@ -571,38 +689,95 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
               ))}
             </div>
 
+            {/* Chat history */}
+            {chatHistory.length > 0 && (
+              <div className="max-h-[400px] overflow-y-auto space-y-3 pr-1">
+                <AnimatePresence>
+                  {chatHistory.map((msg, i) => (
+                    <motion.div
+                      key={i}
+                      initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+                      className={clsx(
+                        'rounded-xl p-4 text-sm',
+                        msg.role === 'user'
+                          ? 'bg-slate-100 border border-slate-200 ml-12'
+                          : 'bg-gradient-to-br from-indigo-50 to-violet-50 border border-indigo-200'
+                      )}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className={clsx(
+                          'p-1.5 rounded-lg flex-shrink-0',
+                          msg.role === 'user'
+                            ? 'bg-slate-200'
+                            : 'bg-indigo-100 border border-indigo-200'
+                        )}>
+                          {msg.role === 'user'
+                            ? <Command size={13} className="text-slate-600" />
+                            : <Cpu size={13} className="text-indigo-600" />}
+                        </div>
+                        <p className="whitespace-pre-wrap leading-relaxed text-slate-800">{msg.content}</p>
+                      </div>
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
+              </div>
+            )}
+
+            {/* Image preview */}
+            <AnimatePresence>
+              {aiImagePreview && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                  className="relative inline-block"
+                >
+                  <img
+                    src={aiImagePreview}
+                    alt="Attached"
+                    className="max-h-32 rounded-lg border border-slate-200 shadow-sm"
+                  />
+                  <button
+                    onClick={clearAiImage}
+                    className="absolute -top-2 -right-2 bg-white border border-slate-200 rounded-full p-1 shadow-md hover:bg-rose-50"
+                  >
+                    <X size={12} className="text-rose-500" />
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Input row */}
             <div className="flex gap-2">
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                ref={aiImageInputRef}
+                onChange={handleAiImageSelect}
+              />
+              <button
+                onClick={() => aiImageInputRef.current?.click()}
+                disabled={asking}
+                title="Attach image"
+                className="px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-indigo-50 hover:border-indigo-300 transition-colors flex items-center"
+              >
+                <ImageIcon size={17} className="text-indigo-500" />
+              </button>
+
               <input
                 value={question}
                 onChange={e => setQuestion(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && askAI()}
-                placeholder="Ask about uploads, failures, or system health…"
+                placeholder={aiImage ? 'Ask about this image…' : 'Ask about uploads, failures, or system health…'}
                 className="flex-1 bg-white border border-slate-200 focus:border-indigo-400 rounded-xl px-4 py-3.5 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all font-mono shadow-sm"
               />
               <button
                 onClick={() => askAI()}
-                disabled={asking || !question.trim()}
+                disabled={asking || (!question.trim() && !aiImage)}
                 className="bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 disabled:from-slate-300 disabled:to-slate-300 disabled:text-slate-500 px-5 py-3.5 rounded-xl text-sm font-semibold text-white transition-all flex items-center gap-2 shadow-lg shadow-indigo-500/25"
               >
                 {asking ? <><RefreshCw size={15} className="animate-spin" /> Thinking</> : <><Send size={15} /> Ask</>}
               </button>
             </div>
-
-            <AnimatePresence>
-              {answer && (
-                <motion.div
-                  initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-                  className="relative rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-violet-50 p-4 shadow-sm"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="p-1.5 rounded-lg bg-indigo-100 border border-indigo-200 flex-shrink-0">
-                      <Cpu size={13} className="text-indigo-600" />
-                    </div>
-                    <p className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">{answer}</p>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
           </div>
         </Panel>
 

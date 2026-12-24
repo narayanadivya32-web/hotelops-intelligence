@@ -3,7 +3,11 @@ package com.hotelops.aiassistant.controller;
 import com.hotelops.aiassistant.tools.SystemDataTools;
 
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
 
 @RestController
 @RequestMapping("/api/ai")
@@ -30,6 +34,33 @@ public class AssistantController {
                 .user(request.getQuestion())
                 .call()
                 .content();
+        return new AskResponse(answer);
+    }
+
+    @PostMapping(value = "/ask-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public AskResponse askWithImage(
+            @RequestParam("image") MultipartFile image,
+            @RequestParam(value = "question", required = false) String question) throws Exception {
+
+        String prompt = (question != null && !question.isBlank())
+                ? question
+                : "Describe this image and relate it to hotel operations data if possible.";
+
+        String answer = chatClient.prompt()
+                .user(u -> {
+                    try {
+                        u.text(prompt)
+                                .media(org.springframework.ai.content.Media.builder()
+                                        .mimeType(org.springframework.util.MimeTypeUtils.parseMimeType(image.getContentType()))
+                                        .data(image.getBytes())
+                                        .build());
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                })
+                .call()
+                .content();
+
         return new AskResponse(answer);
     }
 
